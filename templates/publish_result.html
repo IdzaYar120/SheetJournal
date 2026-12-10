@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Журнали опубліковано</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        body { font-family: 'Inter', sans-serif; }
+    </style>
+</head>
+<body class="min-h-screen bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900 p-4 md:p-8">
+
+    <div class="max-w-2xl mx-auto space-y-6">
+        <div class="bg-white/10 backdrop-blur-xl border border-white/15 rounded-2xl shadow-2xl p-8 text-center">
+            <h1 class="text-2xl font-bold text-white mb-2">Журнали опубліковано</h1>
+            <p class="text-slate-400 text-sm mb-6">
+                Викладачі отримали листи з посиланнями. Кожен може редагувати лише вкладки своїх дисциплін.
+            </p>
+            {% if result.folder_url %}
+            <a href="{{ result.folder_url }}" target="_blank" rel="noopener"
+               class="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl font-semibold text-sm
+                      bg-emerald-600 text-white hover:bg-emerald-500 transition-all duration-200 shadow-lg shadow-emerald-500/25">
+                Відкрити папку в Google Drive
+            </a>
+            {% endif %}
+        </div>
+
+        <div class="bg-white/10 backdrop-blur-xl border border-white/15 rounded-2xl shadow-2xl overflow-hidden">
+            <ul class="divide-y divide-white/5">
+                {% for j in result.journals %}
+                <li class="px-6 py-4 space-y-2">
+                    <div class="flex items-center justify-between gap-4">
+                        <p class="text-white font-medium">{{ j.group }}</p>
+                        {% if j.url %}
+                            <a href="{{ j.url }}" target="_blank" rel="noopener" class="text-xs text-indigo-300 hover:text-white underline">відкрити таблицю</a>
+                        {% endif %}
+                    </div>
+                    {% for s in j.shared %}
+                        <p class="text-xs text-slate-300">✓ {{ s.email }} — {{ s.disciplines | join(", ") }}</p>
+                    {% endfor %}
+                    {% for name in j.missing %}
+                        <p class="text-xs text-amber-300">⚠ {{ name }}: викладача не вказано — редагує лише адміністрація</p>
+                    {% endfor %}
+                    {% for e in j.errors %}
+                        <p class="text-xs text-rose-300">✗ {{ e }}</p>
+                    {% endfor %}
+                </li>
+                {% endfor %}
+            </ul>
+        </div>
+
+        <a href="{{ url_for('upload_page') }}"
+           class="flex items-center justify-center gap-2 w-full py-3 px-4 rounded-xl font-semibold text-sm
+                  bg-white/10 text-slate-300 hover:bg-white/15 transition-all duration-200 border border-white/10">
+            Повернутись на головну
+        </a>
+    </div>
+</body>
+</html>

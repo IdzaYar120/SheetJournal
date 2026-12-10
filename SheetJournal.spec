@@ -6,12 +6,17 @@
 # If an "antiword" folder (antiword.exe + its DLLs + share/ mapping files) is
 # present next to this spec, it is bundled so .doc files can be read on
 # machines without Git for Windows. The GitHub Actions workflow prepares it.
+#
+# If google_client.json (the OAuth "Desktop app" client for publishing to
+# Google Drive) is present next to this spec, it is bundled too.
 
 import os
 
 datas = [("templates", "templates")]
 if os.path.isdir("antiword"):
     datas.append(("antiword", "antiword"))
+if os.path.isfile("google_client.json"):
+    datas.append(("google_client.json", "."))
 
 a = Analysis(
     ["desktop.py"],

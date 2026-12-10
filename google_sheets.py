@@ -263,6 +263,64 @@ def get_sk_cols_for_discipline(d: dict, disciplines: list[dict]) -> dict:
 
 
 # ==========================================================================
+# Access plan — who may edit which cells once the journal is a shared Google Sheet
+# ==========================================================================
+
+HELPER_SHEETS = ("ДОД_РК1", "ДОД_РК2", "ІНДЗ", "ДОД_ІНДЗ")
+
+
+def build_access_plan(disciplines: list[dict], num_students: int) -> list[dict]:
+    """Describe which discipline's teacher may edit which cells of the journal.
+
+    Returns a list of {"sheet", "range", "discipline"} entries, where "range" is
+    [start_row, end_row, start_col, end_col] (0-based, end-exclusive, None =
+    unbounded) and "discipline" is the discipline name whose teacher may edit
+    it, or None for cells only the journal owner (administration) may edit.
+    The ranges of each sheet tile it completely without overlapping, so every
+    cell ends up protected.
+
+    Mirrors the layout produced by create_academic_journal(): ПК_*/КР_* sheets
+    belong wholly to their discipline; in the helper sheets (ІНДЗ, ДОД_*) each
+    discipline owns only its points column; everything else is formulas.
+    """
+    plan: list[dict] = []
+
+    def add(sheet, rng, discipline=None):
+        plan.append({"sheet": sheet, "range": list(rng), "discipline": discipline})
+
+    whole = (None, None, None, None)
+
+    for disc in disciplines:
+        short = get_short_name(disc["name"])
+        if disc.get("control_type") == "course_project":
+            add(f"КР_{short}_Зміст", whole, disc["name"])
+            add(f"КР_{short}_Захист", whole, disc["name"])
+        else:
+            add(f"ПК_{short}", whole, disc["name"])
+
+    milestone_disciplines = [d for d in disciplines if d.get("control_type", "credit") != "course_project"]
+    first_data_row, end_data_row = 2, 2 + num_students
+    for sheet in HELPER_SHEETS:
+        add(sheet, (0, first_data_row, None, None))           # header rows
+        add(sheet, (first_data_row, None, 0, 2))              # № and ПІП
+        for i, d in enumerate(milestone_disciplines):
+            pts_col = 2 + i * 2
+            add(sheet, (first_data_row, end_data_row, pts_col, pts_col + 1), d["name"])
+            add(sheet, (end_data_row, None, pts_col, pts_col + 1))
+            add(sheet, (first_data_row, None, pts_col + 1, pts_col + 2))  # % formulas
+        add(sheet, (first_data_row, None, 2 + len(milestone_disciplines) * 2, None))
+
+    for sheet in ("РК1", "РК2", "СК", "Відомості"):
+        add(sheet, whole)
+    for disc in disciplines:
+        short = get_short_name(disc["name"])
+        v_title = f"В_{short}" if disc.get("control_type") != "course_project" else f"В_{short}_КР"
+        add(v_title, whole)
+
+    return plan
+
+
+# ==========================================================================
 # Sheet builders
 # ==========================================================================
 
@@ -1201,4 +1259,5 @@ def create_academic_journal(
         "title": title,
         "file_path": str(file_path),
         "filename": safe_filename,
+        "access_plan": build_access_plan(disciplines, len(students)),
     }

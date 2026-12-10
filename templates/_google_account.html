@@ -1,0 +1,29 @@
+{# Google sign-in state; expects google_configured, google_email, and optional next_url. #}
+{% if not google_configured %}
+    <p class="text-xs text-amber-300">
+        Публікацію в Google Drive не налаштовано в цій збірці програми (немає google_client.json — див. INSTRUCTION.md).
+    </p>
+{% elif google_email %}
+    <div class="flex items-center justify-between gap-2">
+        <p class="text-xs text-emerald-300">✓ Google: <span class="font-semibold">{{ google_email }}</span></p>
+        <form action="{{ url_for('google_logout') }}" method="POST">
+            <input type="hidden" name="next" value="{{ next_url or url_for('upload_page') }}">
+            <button type="submit" class="text-xs text-slate-400 hover:text-white underline">Вийти</button>
+        </form>
+    </div>
+{% else %}
+    <form action="{{ url_for('google_login') }}" method="POST" class="space-y-2"
+          onsubmit="this.querySelector('button').disabled = true; this.querySelector('.hint').classList.remove('hidden');">
+        <input type="hidden" name="next" value="{{ next_url or url_for('upload_page') }}">
+        <p class="text-xs text-slate-400">
+            Журнали публікуються у Google Drive акаунта адміністрації — від його імені викладачам надається доступ.
+        </p>
+        <button type="submit"
+                class="w-full py-2 px-4 rounded-lg text-xs font-semibold bg-white text-slate-900 hover:bg-slate-100 transition-colors disabled:opacity-60">
+            Увійти через Google
+        </button>
+        <p class="hint hidden text-xs text-indigo-300">
+            Відкрито браузер — увійдіть у Google і дозвольте доступ. Після цього поверніться сюди (до 5 хвилин).
+        </p>
+    </form>
+{% endif %}

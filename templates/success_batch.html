@@ -36,6 +36,20 @@
                 Завантажити всі журнали (ZIP)
             </a>
             {% endif %}
+            {% if publish_id %}
+            <div class="mt-3">
+                <a href="{{ url_for('publish', job_id=publish_id) }}"
+                   class="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl font-semibold text-sm
+                          bg-indigo-600 text-white hover:bg-indigo-500 active:scale-[0.98]
+                          transition-all duration-200 shadow-lg shadow-indigo-500/25">
+                    Опублікувати всі в Google Drive і роздати доступ
+                </a>
+                <p class="text-xs text-slate-500 mt-2">
+                    Викладачів з поштою: {{ publish_summary.teacher_count }}{% if publish_summary.missing %} ·
+                    дисциплін без викладача: {{ publish_summary.missing | length }} (редагуватиме лише адміністрація){% endif %}
+                </p>
+            </div>
+            {% endif %}
         </div>
 
         {% if results %}

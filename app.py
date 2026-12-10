@@ -19,6 +19,8 @@ from werkzeug.utils import secure_filename
 
 from google_sheets import create_academic_journal, get_drive_credentials, get_service_account_email
 from doc_import import match_groups_to_rnp, parse_rnp, parse_student_roster
+from gdrive_publish import GoogleAccount, PublishError, publish_journals
+from teachers import fill_teacher_emails, load_teachers, parse_teachers_file, save_teachers
 
 logger = logging.getLogger(__name__)
 
@@ -27,6 +29,7 @@ app.secret_key = os.urandom(32)
 
 ALLOWED_EXTENSIONS = {"xlsx", "xls", "csv", "docx"}
 ALLOWED_ROSTER_RNP_EXTENSIONS = {"doc", "docx"}
+ALLOWED_TEACHERS_EXTENSIONS = {"xlsx", "xls", "csv", "docx"}
 
 
 def _default_data_dir() -> Path:
@@ -48,6 +51,10 @@ DATA_DIR = _default_data_dir()
 ROSTER_PATH = DATA_DIR / "roster.json"
 BATCH_STATE_DIR = DATA_DIR / "batch_state"
 DOWNLOADS_DIR = DATA_DIR / "downloads"
+TEACHERS_PATH = DATA_DIR / "teachers.json"
+PUBLISH_DIR = DATA_DIR / "publish"
+
+google_account = GoogleAccount(DATA_DIR)
 
 
 def allowed_file(filename: str) -> bool:
@@ -413,6 +420,62 @@ def _cleanup_tmp(filepath: str) -> None:
         pass
 
 
+def _new_publish_job(journals: list[dict], folder_name: str) -> str:
+    """Keep copies of freshly generated journals (with their access plans and
+    teacher emails) so they can be published to Google Drive later.
+
+    Each journal: {"group", "title", "file_path", "access_plan", "disciplines"}.
+    """
+    job_id = uuid.uuid4().hex
+    job_dir = PUBLISH_DIR / job_id
+    job_dir.mkdir(parents=True, exist_ok=True)
+    stored = []
+    for j in journals:
+        dest = job_dir / Path(j["file_path"]).name
+        shutil.copy(j["file_path"], dest)
+        stored.append({
+            "group": j["group"],
+            "title": j["title"],
+            "file_path": str(dest),
+            "access_plan": j["access_plan"],
+            "disciplines": [
+                {"name": d["name"], "teacher_email": d.get("teacher_email")} for d in j["disciplines"]
+            ],
+        })
+    with open(job_dir / "manifest.json", "w", encoding="utf-8") as f:
+        json.dump({"folder_name": folder_name, "journals": stored, "result": None}, f, ensure_ascii=False)
+    return job_id
+
+
+def _load_publish_job(job_id: str) -> tuple[Path, dict] | tuple[None, None]:
+    safe_id = re.sub(r"[^a-fA-F0-9]", "", job_id)
+    path = PUBLISH_DIR / safe_id / "manifest.json"
+    if not safe_id or not path.exists():
+        return None, None
+    with open(path, "r", encoding="utf-8") as f:
+        return path, json.load(f)
+
+
+def _publish_summary(job: dict) -> dict:
+    """Who will get access to what, for the success pages."""
+    teachers: dict[str, set] = {}
+    missing = []
+    for j in job["journals"]:
+        for d in j["disciplines"]:
+            if d.get("teacher_email"):
+                teachers.setdefault(d["teacher_email"], set()).add(d["name"])
+            else:
+                missing.append(f"{j['group']}: {d['name']}")
+    return {"teacher_count": len(teachers), "missing": sorted(set(missing))}
+
+
+def _google_context() -> dict:
+    return {
+        "google_configured": google_account.configured,
+        "google_email": google_account.email,
+    }
+
+
 def _new_download(file_path: str) -> str:
     """Move a generated file into a token-addressed downloads folder and
     return the token to build a /download/<token> link from."""
@@ -442,7 +505,21 @@ def upload_page():
             "groups": sorted(roster.keys()),
         }
 
-    return render_template("upload.html", service_email=service_email, roster_info=roster_info)
+    teachers = load_teachers(TEACHERS_PATH)
+    teachers_info = None
+    if teachers:
+        teachers_info = {
+            "teacher_count": len({t["email"] for t in teachers}),
+            "discipline_count": len({t["discipline"].lower() for t in teachers}),
+        }
+
+    return render_template(
+        "upload.html",
+        service_email=service_email,
+        roster_info=roster_info,
+        teachers_info=teachers_info,
+        **_google_context(),
+    )
 
 
 @app.route("/upload", methods=["POST"])
@@ -478,6 +555,7 @@ def handle_upload():
         flash(result["error"], "error")
         return redirect(url_for("upload_page"))
 
+    fill_teacher_emails(load_teachers(TEACHERS_PATH), result["disciplines"], result["group_name"])
     session["parsed_data"] = json.dumps(result, ensure_ascii=False)
 
     return render_template(
@@ -546,6 +624,7 @@ def handle_gdoc_import():
         flash(result["error"], "error")
         return redirect(url_for("upload_page"))
 
+    fill_teacher_emails(load_teachers(TEACHERS_PATH), result["disciplines"], result["group_name"])
     session["parsed_data"] = json.dumps(result, ensure_ascii=False)
 
     return render_template(
@@ -581,6 +660,11 @@ def create_journal():
         flash(f"Помилка при створенні журналу: {exc}", "error")
         return redirect(url_for("upload_page"))
 
+    job_id = _new_publish_job(
+        [{"group": data["group_name"], "disciplines": data["disciplines"], **result}],
+        folder_name=f"Журнал {data['group_name']} — {datetime.date.today():%d.%m.%Y}",
+    )
+    _, job = _load_publish_job(job_id)
     token = _new_download(result["file_path"])
     session.pop("parsed_data", None)
 
@@ -589,6 +673,9 @@ def create_journal():
         title=result["title"],
         download_url=url_for("download_file", token=token),
         tab_count=len(data["disciplines"]) or 1,
+        publish_id=job_id,
+        publish_summary=_publish_summary(job),
+        **_google_context(),
     )
 
 
@@ -662,6 +749,11 @@ def upload_rnp():
         )
         return redirect(url_for("upload_page"))
 
+    teachers = load_teachers(TEACHERS_PATH)
+    for group_name, info in match["matched"].items():
+        fill_teacher_emails(teachers, info["disciplines"], group_name)
+    match["specialty"] = rnp["specialty_code"]
+
     batch_id = uuid.uuid4().hex
     save_batch_state(batch_id, match)
     session["batch_id"] = batch_id
@@ -700,13 +792,20 @@ def create_journals_batch():
                 disciplines=disciplines,
                 output_dir=work_dir,
             )
-            results.append({"group": group_name, **result})
+            results.append({"group": group_name, "disciplines": disciplines, **result})
         except Exception as exc:
             logger.exception("Failed to create journal for group %s", group_name)
             errors.append({"group": group_name, "error": str(exc)})
 
     download_url = None
+    publish_id = None
+    publish_summary = None
     if results:
+        publish_id = _new_publish_job(
+            results,
+            folder_name=f"Журнали {match.get('specialty') or ''} — {datetime.date.today():%d.%m.%Y}".replace("  ", " "),
+        )
+        publish_summary = _publish_summary(_load_publish_job(publish_id)[1])
         zip_path = work_dir / "Журнали.zip"
         with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zf:
             for r in results:
@@ -722,6 +821,101 @@ def create_journals_batch():
         results=results,
         errors=errors,
         download_url=download_url,
+        publish_id=publish_id,
+        publish_summary=publish_summary,
+        **_google_context(),
+    )
+
+
+@app.route("/upload-teachers", methods=["POST"])
+def upload_teachers():
+    """Receive the teacher directory (ПІБ — Дисципліна — Пошта) and persist it."""
+    file = request.files.get("teachers_file")
+    if not file or file.filename == "":
+        flash("Файл з викладачами не обрано.", "error")
+        return redirect(url_for("upload_page"))
+
+    ext = file.filename.rsplit(".", 1)[-1].lower() if "." in file.filename else ""
+    if ext not in ALLOWED_TEACHERS_EXTENSIONS:
+        flash("Файл з викладачами має бути у форматі .xlsx, .xls, .csv або .docx.", "error")
+        return redirect(url_for("upload_page"))
+
+    filepath = _save_upload_to_tmp(file)
+    try:
+        result = parse_teachers_file(filepath)
+    finally:
+        _cleanup_tmp(filepath)
+
+    for warning in result["warnings"][:10]:
+        flash(warning, "error")
+    if len(result["warnings"]) > 10:
+        flash(f"…і ще {len(result['warnings']) - 10} рядків з помилками.", "error")
+    if result["error"]:
+        flash(result["error"], "error")
+        return redirect(url_for("upload_page"))
+
+    save_teachers(TEACHERS_PATH, result["teachers"])
+    flash(
+        f"Список викладачів збережено: {len({t['email'] for t in result['teachers']})} викладачів, "
+        f"{len(result['teachers'])} дисциплін.",
+        "success",
+    )
+    return redirect(url_for("upload_page"))
+
+
+def _safe_next(default: str) -> str:
+    target = request.form.get("next", "")
+    return target if target.startswith("/") and not target.startswith("//") else default
+
+
+@app.route("/google/login", methods=["POST"])
+def google_login():
+    """Open the browser for "Sign in with Google" and wait until it completes."""
+    try:
+        email = google_account.login()
+        flash(f"Вхід у Google виконано: {email or 'акаунт підключено'}.", "success")
+    except PublishError as exc:
+        flash(str(exc), "error")
+    return redirect(_safe_next(url_for("upload_page")))
+
+
+@app.route("/google/logout", methods=["POST"])
+def google_logout():
+    google_account.logout()
+    flash("Ви вийшли з акаунту Google.", "success")
+    return redirect(_safe_next(url_for("upload_page")))
+
+
+@app.route("/publish/<job_id>", methods=["GET", "POST"])
+def publish(job_id):
+    """GET: the publish page (Google sign-in state, who gets access to what).
+    POST: upload the job's journals to Google Drive, share them with the
+    teachers and protect each discipline's cells. A job is published once;
+    afterwards the page shows the result."""
+    manifest_path, job = _load_publish_job(job_id)
+    if job is None:
+        flash("Журнали для публікації не знайдено — створіть їх ще раз.", "error")
+        return redirect(url_for("upload_page"))
+
+    if job["result"] is None and request.method == "POST":
+        try:
+            client = google_account.session()
+            job["result"] = publish_journals(client, job["journals"], job["folder_name"], google_account.email)
+        except PublishError as exc:
+            flash(str(exc), "error")
+            return redirect(url_for("publish", job_id=job_id))
+        with open(manifest_path, "w", encoding="utf-8") as f:
+            json.dump(job, f, ensure_ascii=False)
+
+    if job["result"] is not None:
+        return render_template("publish_result.html", result=job["result"])
+
+    return render_template(
+        "publish.html",
+        job_id=job_id,
+        journals=job["journals"],
+        summary=_publish_summary(job),
+        **_google_context(),
     )
 
 

@@ -57,6 +57,44 @@
                 </div>
             {% endif %}
 
+            <!-- Teacher access: teacher directory + Google account -->
+            <details class="mb-6 rounded-xl bg-white/5 border border-white/10 group" {{ 'open' if not teachers_info else '' }}>
+                <summary class="px-4 py-3 cursor-pointer list-none flex items-center justify-between text-sm font-semibold text-slate-300">
+                    <span>👩‍🏫 Доступ викладачів до Google Таблиць</span>
+                    <span class="text-xs font-normal {{ 'text-emerald-300' if teachers_info and google_email else 'text-slate-500' }}">
+                        {% if teachers_info and google_email %}налаштовано{% else %}налаштувати{% endif %}
+                    </span>
+                </summary>
+                <div class="px-4 pb-4 space-y-4">
+                    <div>
+                        {% if teachers_info %}
+                            <p class="text-xs text-emerald-300 mb-2">
+                                ✓ Список викладачів збережено: {{ teachers_info.teacher_count }} викладачів,
+                                {{ teachers_info.discipline_count }} дисциплін. Пошта підставлятиметься автоматично.
+                            </p>
+                        {% else %}
+                            <p class="text-xs text-slate-400 mb-2">
+                                Завантажте таблицю з колонками <b>ПІБ викладача — Дисципліна — Пошта</b>
+                                (необов'язково ще <b>Група</b>). Пошта викладачів підставлятиметься в журнали автоматично.
+                            </p>
+                        {% endif %}
+                        <form action="{{ url_for('upload_teachers') }}" method="POST" enctype="multipart/form-data" class="flex gap-2">
+                            <input type="file" name="teachers_file" accept=".xlsx,.xls,.csv,.docx" required
+                                   class="flex-1 text-xs text-slate-400 file:mr-3 file:py-2 file:px-3 file:rounded-lg
+                                          file:border-0 file:text-xs file:font-semibold file:bg-indigo-600 file:text-white
+                                          hover:file:bg-indigo-500 file:cursor-pointer cursor-pointer" />
+                            <button type="submit"
+                                    class="px-4 py-2 rounded-lg text-xs font-semibold bg-white/10 text-white hover:bg-white/15 transition-colors">
+                                {{ 'Оновити' if teachers_info else 'Зберегти' }}
+                            </button>
+                        </form>
+                    </div>
+                    <div class="pt-3 border-t border-white/10">
+                        {% include "_google_account.html" %}
+                    </div>
+                </div>
+            </details>
+
             <!-- Navigation Tabs -->
             <div class="flex border-b border-white/15 mb-6 text-sm">
                 <button id="tabFileBtn" class="flex-1 pb-3 text-white font-semibold border-b-2 border-indigo-500 focus:outline-none">

@@ -15,3 +15,5 @@ data/
 build/
 dist/
 antiword/
+google_client.json
+google_token.json
