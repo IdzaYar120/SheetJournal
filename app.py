@@ -472,6 +472,7 @@ def _publish_summary(job: dict) -> dict:
 def _google_context() -> dict:
     return {
         "google_configured": google_account.configured,
+        "google_client_uploaded": google_account.client_uploaded,
         "google_email": google_account.email,
     }
 
@@ -866,6 +867,28 @@ def upload_teachers():
 def _safe_next(default: str) -> str:
     target = request.form.get("next", "")
     return target if target.startswith("/") and not target.startswith("//") else default
+
+
+@app.route("/google/client", methods=["POST"])
+def google_client_upload():
+    """Receive the OAuth client JSON (from Google Cloud Console) chosen on the user's computer."""
+    file = request.files.get("client_file")
+    if not file or file.filename == "":
+        flash("Файл ключа Google не обрано.", "error")
+    else:
+        try:
+            google_account.set_client(file.read(64 * 1024))
+            flash("Ключ Google збережено. Тепер увійдіть через Google.", "success")
+        except PublishError as exc:
+            flash(str(exc), "error")
+    return redirect(_safe_next(url_for("upload_page")))
+
+
+@app.route("/google/client/remove", methods=["POST"])
+def google_client_remove():
+    google_account.remove_client()
+    flash("Ключ Google видалено з програми.", "success")
+    return redirect(_safe_next(url_for("upload_page")))
 
 
 @app.route("/google/login", methods=["POST"])

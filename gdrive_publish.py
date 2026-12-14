@@ -12,8 +12,10 @@ For every journal:
 Authentication is the administration's own Google account via the standard
 "Sign in with Google" browser flow (OAuth "Desktop app" client). The only scope
 requested is drive.file — access to files this program itself created, nothing
-else in the user's Drive. The OAuth client config (google_client.json) is
-bundled into the .exe at build time; see INSTRUCTION.md for creating it.
+else in the user's Drive. The OAuth client config (the JSON key from Google
+Cloud Console) is uploaded once from the program's main page and kept in the
+data folder; it can alternatively be bundled into the .exe at build time. See
+INSTRUCTION.md for creating it.
 """
 
 import json
@@ -76,6 +78,29 @@ def load_client_config(data_dir: Path) -> dict | None:
     return None
 
 
+def parse_client_config(raw: bytes) -> dict:
+    """Validate an OAuth client JSON downloaded from Google Cloud Console.
+    Raises PublishError with a user-facing explanation if it is not usable."""
+    try:
+        data = json.loads(raw.decode("utf-8-sig"))
+    except (UnicodeDecodeError, ValueError):
+        raise PublishError("Це не JSON-файл. Завантажте файл, отриманий у Google Cloud (Clients → Download JSON).")
+    if not isinstance(data, dict):
+        raise PublishError("Файл не схожий на ключ OAuth-клієнта Google.")
+    if "web" in data:
+        raise PublishError(
+            "Це ключ типу «Web application». Створіть у Google Cloud клієнт типу «Desktop app» і завантажте його JSON."
+        )
+    if data.get("type") == "service_account":
+        raise PublishError(
+            "Це ключ сервісного акаунту, а потрібен OAuth-клієнт типу «Desktop app» (Clients → Create client)."
+        )
+    installed = data.get("installed")
+    if not isinstance(installed, dict) or not installed.get("client_id") or not installed.get("client_secret"):
+        raise PublishError("Файл не схожий на ключ OAuth-клієнта Google типу «Desktop app».")
+    return data
+
+
 class GoogleAccount:
     """The administration's signed-in Google account (token kept in data_dir)."""
 
@@ -87,6 +112,31 @@ class GoogleAccount:
     @property
     def configured(self) -> bool:
         return load_client_config(self.data_dir) is not None
+
+    @property
+    def client_path(self) -> Path:
+        return self.data_dir / CLIENT_FILENAME
+
+    @property
+    def client_uploaded(self) -> bool:
+        """Whether the key was added from the program (rather than bundled into the .exe)."""
+        return self.client_path.exists()
+
+    def set_client(self, raw: bytes) -> None:
+        """Save an OAuth client JSON uploaded from the user's computer.
+        A sign-in made with a previous key is dropped, since it belongs to that key."""
+        data = parse_client_config(raw)
+        self.data_dir.mkdir(parents=True, exist_ok=True)
+        with open(self.client_path, "w", encoding="utf-8") as f:
+            json.dump(data, f)
+        self.logout()
+
+    def remove_client(self) -> None:
+        try:
+            self.client_path.unlink(missing_ok=True)
+        except OSError:
+            pass
+        self.logout()
 
     @property
     def email(self) -> str | None:
@@ -105,7 +155,7 @@ class GoogleAccount:
 
         config = load_client_config(self.data_dir)
         if config is None:
-            raise PublishError("Вхід через Google не налаштовано: немає файлу google_client.json.")
+            raise PublishError("Вхід через Google не налаштовано: спершу завантажте файл ключа Google (.json).")
         flow = InstalledAppFlow.from_client_config(config, SCOPES)
         try:
             creds = flow.run_local_server(

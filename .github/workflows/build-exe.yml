@@ -64,9 +64,9 @@ jobs:
           echo "$out" | head -5
           echo "$out" | grep -qi "antiword" || { echo "::error::bundled antiword failed to start"; exit 1; }
 
-      # OAuth client for "Publish to Google Drive" (see INSTRUCTION.md). Kept as
-      # a repository secret rather than in git; without it the .exe still
-      # works, only publishing is disabled.
+      # Optional: bundle the OAuth client for "Publish to Google Drive" (see
+      # INSTRUCTION.md). Kept as a repository secret rather than in git;
+      # without it users add the key JSON from the program itself.
       - name: Add Google OAuth client
         shell: bash
         env:
@@ -76,7 +76,7 @@ jobs:
             printf '%s' "$GOOGLE_OAUTH_CLIENT_JSON" > google_client.json
             python -c "import json; assert 'installed' in json.load(open('google_client.json')), 'expected a Desktop app OAuth client'"
           else
-            echo "::warning::GOOGLE_OAUTH_CLIENT_JSON secret is not set; publishing to Google Drive will be disabled in this build"
+            echo "GOOGLE_OAUTH_CLIENT_JSON secret is not set; users will add the Google key from the program"
           fi
 
       - name: Smoke-test journal generation

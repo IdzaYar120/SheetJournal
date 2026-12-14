@@ -58,7 +58,7 @@
             {% endif %}
 
             <!-- Teacher access: teacher directory + Google account -->
-            <details class="mb-6 rounded-xl bg-white/5 border border-white/10 group" {{ 'open' if not teachers_info else '' }}>
+            <details class="mb-6 rounded-xl bg-white/5 border border-white/10 group" {{ '' if teachers_info and google_email else 'open' }}>
                 <summary class="px-4 py-3 cursor-pointer list-none flex items-center justify-between text-sm font-semibold text-slate-300">
                     <span>👩‍🏫 Доступ викладачів до Google Таблиць</span>
                     <span class="text-xs font-normal {{ 'text-emerald-300' if teachers_info and google_email else 'text-slate-500' }}">

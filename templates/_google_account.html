@@ -1,29 +1,53 @@
-{# Google sign-in state; expects google_configured, google_email, and optional next_url. #}
+{# Google key + sign-in state; expects google_configured, google_client_uploaded, google_email, optional next_url. #}
+{% set back = next_url or url_for('upload_page') %}
 {% if not google_configured %}
-    <p class="text-xs text-amber-300">
-        Публікацію в Google Drive не налаштовано в цій збірці програми (немає google_client.json — див. INSTRUCTION.md).
-    </p>
-{% elif google_email %}
-    <div class="flex items-center justify-between gap-2">
-        <p class="text-xs text-emerald-300">✓ Google: <span class="font-semibold">{{ google_email }}</span></p>
-        <form action="{{ url_for('google_logout') }}" method="POST">
-            <input type="hidden" name="next" value="{{ next_url or url_for('upload_page') }}">
-            <button type="submit" class="text-xs text-slate-400 hover:text-white underline">Вийти</button>
-        </form>
-    </div>
-{% else %}
-    <form action="{{ url_for('google_login') }}" method="POST" class="space-y-2"
-          onsubmit="this.querySelector('button').disabled = true; this.querySelector('.hint').classList.remove('hidden');">
-        <input type="hidden" name="next" value="{{ next_url or url_for('upload_page') }}">
+    <form action="{{ url_for('google_client_upload') }}" method="POST" enctype="multipart/form-data" class="space-y-2">
+        <input type="hidden" name="next" value="{{ back }}">
         <p class="text-xs text-slate-400">
-            Журнали публікуються у Google Drive акаунта адміністрації — від його імені викладачам надається доступ.
+            Щоб публікувати журнали в Google Drive, один раз додайте <b>файл ключа Google</b> (.json, тип «Desktop app»,
+            отриманий у Google Cloud — див. INSTRUCTION.md). Програма запам'ятає його.
         </p>
-        <button type="submit"
-                class="w-full py-2 px-4 rounded-lg text-xs font-semibold bg-white text-slate-900 hover:bg-slate-100 transition-colors disabled:opacity-60">
-            Увійти через Google
-        </button>
-        <p class="hint hidden text-xs text-indigo-300">
-            Відкрито браузер — увійдіть у Google і дозвольте доступ. Після цього поверніться сюди (до 5 хвилин).
-        </p>
+        <div class="flex gap-2">
+            <input type="file" name="client_file" accept=".json,application/json" required
+                   class="flex-1 text-xs text-slate-400 file:mr-3 file:py-2 file:px-3 file:rounded-lg
+                          file:border-0 file:text-xs file:font-semibold file:bg-indigo-600 file:text-white
+                          hover:file:bg-indigo-500 file:cursor-pointer cursor-pointer" />
+            <button type="submit"
+                    class="px-4 py-2 rounded-lg text-xs font-semibold bg-white/10 text-white hover:bg-white/15 transition-colors">
+                Додати ключ
+            </button>
+        </div>
     </form>
+{% else %}
+    {% if google_email %}
+        <div class="flex items-center justify-between gap-2">
+            <p class="text-xs text-emerald-300">✓ Google: <span class="font-semibold">{{ google_email }}</span></p>
+            <form action="{{ url_for('google_logout') }}" method="POST">
+                <input type="hidden" name="next" value="{{ back }}">
+                <button type="submit" class="text-xs text-slate-400 hover:text-white underline">Вийти</button>
+            </form>
+        </div>
+    {% else %}
+        <form action="{{ url_for('google_login') }}" method="POST" class="space-y-2"
+              onsubmit="this.querySelector('button').disabled = true; this.querySelector('.hint').classList.remove('hidden');">
+            <input type="hidden" name="next" value="{{ back }}">
+            <p class="text-xs text-slate-400">
+                Журнали публікуються у Google Drive акаунта адміністрації — від його імені викладачам надається доступ.
+            </p>
+            <button type="submit"
+                    class="w-full py-2 px-4 rounded-lg text-xs font-semibold bg-white text-slate-900 hover:bg-slate-100 transition-colors disabled:opacity-60">
+                Увійти через Google
+            </button>
+            <p class="hint hidden text-xs text-indigo-300">
+                Відкрито браузер — увійдіть у Google і дозвольте доступ. Після цього поверніться сюди (до 5 хвилин).
+            </p>
+        </form>
+    {% endif %}
+    {% if google_client_uploaded %}
+        <form action="{{ url_for('google_client_remove') }}" method="POST" class="mt-2 text-right"
+              onsubmit="return confirm('Видалити ключ Google з програми? Доведеться додати його й увійти знову.');">
+            <input type="hidden" name="next" value="{{ back }}">
+            <button type="submit" class="text-[11px] text-slate-500 hover:text-slate-300 underline">Видалити ключ Google</button>
+        </form>
+    {% endif %}
 {% endif %}

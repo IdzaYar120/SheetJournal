@@ -39,6 +39,30 @@ def upload_teachers(client) -> None:
     assert "3 викладачів" in resp.get_data(as_text=True), "teacher directory was not saved"
 
 
+def check_google_key_upload(client) -> None:
+    """The OAuth client JSON can be added from the program and is validated."""
+    from app import google_account
+
+    def upload(payload: bytes):
+        return client.post("/google/client", data={"client_file": (io.BytesIO(payload), "client.json")},
+                           content_type="multipart/form-data", follow_redirects=True).get_data(as_text=True)
+
+    assert "Це не JSON-файл" in upload(b"not json")
+    assert "Web application" in upload(json.dumps({"web": {"client_id": "x"}}).encode())
+    assert "сервісного акаунту" in upload(json.dumps({"type": "service_account"}).encode())
+    assert not google_account.client_uploaded
+
+    key = {"installed": {"client_id": "123.apps.googleusercontent.com", "client_secret": "s",
+                         "auth_uri": "https://accounts.google.com/o/oauth2/auth",
+                         "token_uri": "https://oauth2.googleapis.com/token"}}
+    page = upload(json.dumps(key).encode())
+    assert "Ключ Google збережено" in page and "Увійти через Google" in page, "key was not accepted"
+    assert google_account.client_uploaded and google_account.configured
+
+    page = client.post("/google/client/remove", follow_redirects=True).get_data(as_text=True)
+    assert "Ключ Google видалено" in page and not google_account.client_uploaded
+
+
 def check_matching() -> None:
     directory = [{"name": n, "discipline": d, "email": e, "groups": []} for n, d, e in TEACHERS[1:]]
     for discipline, email in (
@@ -136,6 +160,8 @@ def check_publish(job: dict, sheet_titles: list[str]) -> None:
 def main() -> None:
     check_matching()
     client = app.test_client()
+    check_google_key_upload(client)
+    print("OK: Google key upload validates and stores the JSON")
     upload_teachers(client)
 
     with open("sample_data.csv", "rb") as f:
